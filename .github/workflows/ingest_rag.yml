@@ -1,0 +1,40 @@
+name: Ingest RAG
+
+# Sube los archivos de muestra de files_ingest/ al bucket S3 de la base de conocimiento.
+# Solo sube los que NO existen todavía en el bucket; si ya están, no hace nada.
+# El ingest-worker (en local y en la EC2) los indexa en su siguiente ciclo de sincronización.
+#
+# Se ejecuta dentro del ciclo de CD (cd.yml lo invoca) y también a mano desde la pestaña Actions.
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  id-token: write # OIDC → AWS
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+
+jobs:
+  upload:
+    name: Subir files_ingest a S3
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validar configuración
+        run: |
+          if [ -z "${{ vars.DOCS_BUCKET }}" ]; then
+            echo "::error::Falta la variable DOCS_BUCKET (bucket S3 de la base de conocimiento)"; exit 1
+          fi
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Subir archivos nuevos
+        run: bash scripts/upload_files_ingest.sh "${{ vars.DOCS_BUCKET }}" "docs/" files_ingest

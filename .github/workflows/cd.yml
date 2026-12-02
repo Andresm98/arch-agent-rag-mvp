@@ -1,0 +1,150 @@
+name: CD
+
+# Despliegue en UNA EC2 efímera (sin registro de imágenes):
+#   push a main/master → tests → Ingest RAG (S3) → secretos GitHub → SSM → terraform apply
+#   → la EC2 clona el repo en este commit y ejecuta `docker compose up -d --build` → health check.
+#
+# Manual (Actions → CD → Run workflow):
+#   deploy  = levantar / redesplegar el commit actual
+#   destroy = dar de baja la EC2 (los datos viven en Supabase y S3: no se pierden)
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "deploy = levantar · destroy = dar de baja"
+        type: choice
+        options: [deploy, destroy]
+        default: deploy
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  id-token: write # OIDC → AWS
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  SSM_PREFIX: /astro-agent
+
+jobs:
+  test:
+    name: test ${{ matrix.service }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.action == 'deploy' }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [agent, rag_service, mcp_server]
+    defaults:
+      run:
+        working-directory: ${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ${{ matrix.service }}/pyproject.toml
+      - run: pip install -e ".[dev]"
+      - run: ruff check src tests && pytest -q
+
+  ingest:
+    name: ingest RAG (files_ingest → S3)
+    needs: test
+    uses: ./.github/workflows/ingest_rag.yml
+
+  deploy:
+    name: deploy (EC2)
+    needs: test
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # GitHub Secrets → SSM (/astro-agent/*): la EC2 los lee al arrancar con su rol IAM.
+      - name: Sincronizar secretos a SSM
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          ADS_API_TOKEN: ${{ secrets.ADS_API_TOKEN }}
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+        run: |
+          put() {
+            [ -n "$2" ] || { echo "::warning::$1 vacío, se omite"; return 0; }
+            aws ssm put-parameter --name "$SSM_PREFIX/$1" --type SecureString --overwrite --value "$2" >/dev/null
+            echo "ok $SSM_PREFIX/$1"
+          }
+          put openai_api_key "$OPENAI_API_KEY"
+          put supabase_service_key "$SUPABASE_SERVICE_KEY"
+          put supabase_url "$SUPABASE_URL"
+          put ads_api_token "$ADS_API_TOKEN"
+          put langsmith_api_key "$LANGSMITH_API_KEY"
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Terraform apply (EC2 nueva que construye este commit)
+        working-directory: infra/main
+        run: |
+          terraform init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          terraform apply -auto-approve -input=false \
+            -var "git_sha=${{ github.sha }}" \
+            -var "docs_bucket=${{ vars.DOCS_BUCKET }}" \
+            -var "supabase_anon_key=${{ vars.SUPABASE_ANON_KEY }}" \
+            -var "langsmith_project=${{ vars.LANGSMITH_PROJECT || 'agentic-platform' }}" \
+            -var "openai_model=${{ vars.OPENAI_MODEL || 'gpt-5.4-mini' }}"
+          echo "APP_URL=$(terraform output -raw app_url)" >> "$GITHUB_ENV"
+
+      # La EC2 instala Docker y construye 5 imágenes: puede tardar ~10-15 min la primera vez.
+      - name: Health check (build en la EC2 + certificado TLS)
+        run: |
+          for i in $(seq 1 80); do
+            if curl -fsS "$APP_URL/health" && curl -fsS -o /dev/null "$APP_URL/"; then
+              echo; echo "App OK: $APP_URL"; exit 0
+            fi
+            echo "Esperando la app ($i/80)..."; sleep 15
+          done
+          echo "La app no respondió en 20 minutos (ver /var/log/astro-bootstrap.log en la EC2)"; exit 1
+
+      - name: Resumen
+        run: |
+          {
+            echo "### Desplegado"
+            echo "- App (front + /api): $APP_URL"
+            echo "- Commit: ${{ github.sha }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  destroy:
+    name: destroy (dar de baja la EC2)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.action == 'destroy' }}
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: Terraform destroy
+        working-directory: infra/main
+        run: |
+          terraform init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          terraform destroy -auto-approve -input=false \
+            -var "git_sha=destroy" \
+            -var "docs_bucket=${{ vars.DOCS_BUCKET }}" \
+            -var "supabase_anon_key=destroy"
+          echo "### Entorno dado de baja (EC2, Elastic IP, IAM de la instancia). Supabase y S3 se conservan." >> "$GITHUB_STEP_SUMMARY"

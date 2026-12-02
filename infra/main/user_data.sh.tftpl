@@ -1,0 +1,59 @@
+#!/bin/bash
+# Arranque de la EC2 efímera (sin registro de imágenes):
+#   1) Docker  2) clona el repo en el commit del deploy  3) .env desde SSM (/astro-agent/*)
+#   4) `docker compose up -d --build` con EL MISMO docker-compose.yml que en local.
+set -euxo pipefail
+exec > /var/log/astro-bootstrap.log 2>&1
+export HOME=/root
+
+# Swap: construir 5 imágenes (incluido Nuxt) sin quedarse sin memoria.
+fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+
+apt-get update
+apt-get install -y docker.io docker-compose-v2 docker-buildx git unzip curl
+curl -sSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscli.zip
+unzip -q /tmp/awscli.zip -d /tmp && /tmp/aws/install
+systemctl enable --now docker
+
+# Código: el repo (público) en el commit exacto que disparó el deploy.
+git clone "${repo_url}" /opt/astro
+cd /opt/astro
+git checkout --detach "${git_sha}"
+
+ssm() {
+  aws ssm get-parameter --region "${region}" --with-decryption \
+    --name "${ssm_prefix}/$1" --query Parameter.Value --output text 2>/dev/null || echo ""
+}
+
+# .env: lo leen docker compose (interpolación y build args del front) y los servicios Python (env_file).
+cat > .env <<EOF
+# Commit desplegado: ${git_sha}
+
+# Caddy sirve front + /api con HTTPS automático en este dominio
+SITE_ADDRESS=${app_domain}
+
+SUPABASE_URL=$(ssm supabase_url)
+SUPABASE_PUBLIC_URL=$(ssm supabase_url)
+SUPABASE_ANON_KEY=${supabase_anon_key}
+SUPABASE_SERVICE_KEY=$(ssm supabase_service_key)
+
+LLM_PROVIDER=openai
+EMBEDDINGS_PROVIDER=openai
+OPENAI_API_KEY=$(ssm openai_api_key)
+OPENAI_MODEL=${openai_model}
+OPENAI_LIGHT_MODEL=gpt-5.4-nano
+RAG_MODEL=${openai_model}
+
+# Trazas: LangSmith (vacío = desactivado). LangGraph traza cada nodo del agente.
+LANGSMITH_API_KEY=$(ssm langsmith_api_key)
+LANGSMITH_PROJECT=${langsmith_project}
+
+ADS_API_TOKEN=$(ssm ads_api_token)
+AWS_REGION=${region}
+DOCS_BUCKET=${docs_bucket}
+DOCS_PREFIX=docs/
+SYNC_INTERVAL_SECONDS=300
+EOF
+chmod 600 .env
+
+docker compose up -d --build

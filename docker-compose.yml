@@ -1,0 +1,72 @@
+# Stack completo de la aplicación. EL MISMO archivo corre en local y en la EC2 de AWS:
+#   local → `docker compose up -d --build`                      (http://localhost)
+#   AWS   → la EC2 clona el repo en el commit del deploy y ejecuta lo mismo; SITE_ADDRESS es el
+#           dominio (HTTPS automático). Solo cambian las variables del .env. Sin registro de imágenes.
+#
+# Servicios (cada carpeta = un servicio con su imagen y su responsabilidad):
+#   web                frontend/     Nuxt estático + Caddy (proxy de /api → api)
+#   api                agent/        Agente: memoria, planner, herramientas, result check (orquesta)
+#   rag-api            rag_service/  RAG: R · Retrieval, A · Augmentation, G · Generation, ingesta en vivo
+#   rag-ingest-worker  rag_service/  RAG: indexado offline S3 docs/ → chunks → embeddings → pgvector
+#   mcp-server         mcp_server/   Fuentes externas por MCP (OpenAlex, NASA ADS)
+#
+# Supabase (Postgres + pgvector + Auth) es externo en ambos ambientes:
+#   local → `npx supabase start` · AWS → proyecto en supabase.com
+
+x-python-env: &python-env
+  env_file: .env
+  extra_hosts: ["host.docker.internal:host-gateway"] # Supabase local desde el contenedor
+  restart: unless-stopped
+  volumes:
+    # Local: credenciales de tu ~/.aws (S3). En la EC2 no existen y boto3 usa el rol IAM de la instancia.
+    - ~/.aws:/home/app/.aws:ro
+
+services:
+  web:
+    image: astro-web:local
+    build:
+      context: ./frontend
+      args:
+        SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL:-http://127.0.0.1:54321}
+        SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-}
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - caddy_data:/data # certificados TLS en AWS
+    depends_on: [api]
+    restart: unless-stopped
+
+  api:
+    <<: *python-env
+    image: astro-agent:local
+    build: ./agent
+    environment:
+      MCP_URL: http://mcp-server:8001/mcp
+      RAG_URL: http://rag-api:8002
+      INTERACTIONS_BUCKET: ${DOCS_BUCKET:-}
+    depends_on: [rag-api, mcp-server]
+
+  rag-api:
+    <<: *python-env
+    image: astro-rag:local
+    build: ./rag_service
+    # Sin puertos publicados: solo el agente lo consume.
+
+  rag-ingest-worker:
+    <<: *python-env
+    image: astro-rag:local
+    command: ["python", "-m", "astro_rag.entrypoints.workers.sync_worker"]
+    depends_on: [rag-api]
+
+  mcp-server:
+    image: astro-mcp:local
+    build: ./mcp_server
+    environment:
+      ADS_API_TOKEN: ${ADS_API_TOKEN:-}
+      MCP_ALLOWED_HOSTS: mcp-server:8001
+    restart: unless-stopped
+    # Sin puertos publicados: el agente es su único cliente.
+
+volumes:
+  caddy_data:

@@ -1,0 +1,23 @@
+SH0ES: H0 alto medido con Cefeidas y supernovas
+
+Tipo: resumen de paper
+Tema: hubble_tension
+Postura: local_ladder_high_h0
+Fuentes:
+  - Riess et al. (2022), "A Comprehensive Measurement of the Local Value of the Hubble Constant", arXiv:2112.04510
+  - Riess et al. (2024), "JWST Validates HST Distance Measurements", arXiv:2408.11770
+
+El equipo SH0ES construye una escalera de distancias en tres peldaños:
+  1. Anclas geométricas (paralajes de Gaia, la Nube Mayor de Magallanes y la galaxia NGC 4258).
+  2. Estrellas Cefeidas en galaxias que también albergan supernovas tipo Ia.
+  3. Supernovas tipo Ia en el flujo de Hubble, lejos de la influencia local.
+
+Resultados:
+  - Con el Telescopio Espacial Hubble (HST): H0 = 73.04 +/- 1.04 km/s/Mpc.
+  - Diferencia de 5 sigmas respecto de Planck + LambdaCDM.
+  - En 2024, observaciones con el telescopio James Webb (JWST) confirmaron las distancias medidas con HST:
+    la muestra conjunta de JWST da H0 = 72.6 +/- 2.0 km/s/Mpc, consistente con HST.
+
+Argumento central de esta postura: JWST descarta que la tensión se deba a errores en la fotometría de
+Cefeidas de HST (por ejemplo, contaminación por estrellas vecinas). Si las mediciones locales son
+correctas, la tensión apuntaría a física nueva más allá del modelo estándar.

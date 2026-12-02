@@ -1,0 +1,26 @@
+# SITE_ADDRESS: ":80" en local (HTTP) · "<dominio>" en AWS (HTTPS automático con Let's Encrypt/ZeroSSL)
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	# API del agente (SSE: sin buffering)
+	handle /api/* {
+		reverse_proxy api:8000 {
+			flush_interval -1
+		}
+	}
+	handle /health {
+		reverse_proxy api:8000
+	}
+
+	# SPA estático. El HTML nunca se cachea (así cada deploy se ve al instante);
+	# los assets de /_nuxt/ llevan hash en el nombre y se cachean para siempre.
+	@html not path /_nuxt/*
+	header @html Cache-Control "no-cache"
+	header /_nuxt/* Cache-Control "public, max-age=31536000, immutable"
+
+	handle {
+		root * /srv
+		try_files {path} {path}/ /index.html
+		file_server
+	}
+}
