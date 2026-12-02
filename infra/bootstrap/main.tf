@@ -68,11 +68,18 @@ resource "aws_iam_role" "github_deploy" {
       Condition = {
         StringEquals = { "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com" }
         # Jobs sin environment usan el sub de la rama; jobs con `environment: production`, el del environment.
-        StringLike = { "token.actions.githubusercontent.com:sub" = [
-          "repo:${var.github_repo}:ref:refs/heads/main",
-          "repo:${var.github_repo}:ref:refs/heads/master",
-          "repo:${var.github_repo}:environment:production",
-        ] }
+        # GitHub puede emitir el `sub` clásico (repo:owner/repo:...) o el inmutable con IDs numéricos
+        # (repo:owner@<id>/repo@<id>:...): se aceptan ambos.
+        StringLike = { "token.actions.githubusercontent.com:sub" = flatten([
+          for prefix in [
+            "repo:${var.github_repo}",
+            "repo:${split("/", var.github_repo)[0]}@*/${split("/", var.github_repo)[1]}@*",
+            ] : [
+            "${prefix}:ref:refs/heads/main",
+            "${prefix}:ref:refs/heads/master",
+            "${prefix}:environment:production",
+          ]
+        ]) }
       }
     }]
   })
