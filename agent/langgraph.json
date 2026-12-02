@@ -1,0 +1,8 @@
+{
+  "$schema": "https://langgra.ph/schema.json",
+  "python_version": "3.12",
+  "dependencies": ["."],
+  "graphs": {
+    "astro_agent": "./src/astro_agent/entrypoints/studio.py:graph"
+  }
+}

@@ -163,6 +163,7 @@ Abre **http://localhost**, crea una cuenta (en local no hay confirmación por co
 | http://localhost | La app |
 | http://localhost/health | Salud de la API |
 | http://127.0.0.1:54323 | Supabase Studio (tablas, usuarios) |
+| https://smith.langchain.com/studio/?baseUrl=http://127.0.0.1:2024 | LangGraph Studio (con `--profile studio`) |
 
 > Supabase no está dentro del compose: es la base de datos gestionada (en local con la CLI, en AWS en supabase.com).
 
@@ -190,6 +191,29 @@ Dos vistas que se animan con los eventos reales de cada pregunta (hecha aquí o 
   prompt aumentado bloque a bloque, tokens generados, lo aprendido y el archivo en S3.
 - **Grafo LangGraph**: el `StateGraph` compilado del agente, con el nodo en ejecución resaltado y cuántas veces se
   recorrió cada nodo en el turno.
+
+### LangGraph Studio (ver el agente operando nodo a nodo)
+
+El mismo grafo del agente se expone a **LangGraph Studio** (`langgraph dev`), contra los servicios reales
+(Supabase local, RAG, MCP, OpenAI). Studio muestra el grafo, ejecuta preguntas y deja inspeccionar el **estado de
+cada nodo** (plan, herramientas, Result Check, evidencia, respuesta), repetir desde un paso o seguir un hilo.
+
+```bash
+# 1) Una vez: un usuario local para los turnos lanzados desde Studio (Supabase Studio → Authentication → Add user)
+#    y su id en .env →  STUDIO_USER_ID=<uuid>
+# 2) Con el stack levantado (paso 3 de la puesta en marcha):
+docker compose --profile studio up -d --build studio
+```
+
+Abrir **https://smith.langchain.com/studio/?baseUrl=http://127.0.0.1:2024**, elegir el grafo `astro_agent` y enviar
+como entrada solo `{"question": "¿Sigue vigente la tensión de Hubble?"}` (`user_id` y `conversation_id` son
+opcionales; sin `conversation_id` se crea una conversación nueva). Las conversaciones quedan en Supabase como las
+del chat. Studio es **solo para desarrollo**: el servicio está detrás del perfil `studio` y no se despliega en AWS.
+
+- Entrada del grafo: `TurnInput` en [`ask_agent.py`](agent/src/astro_agent/application/use_cases/ask_agent.py).
+- Factory que construye el agente real una vez: [`entrypoints/studio.py`](agent/src/astro_agent/entrypoints/studio.py),
+  registrado en [`agent/langgraph.json`](agent/langgraph.json).
+- Imagen: target `studio` del [`agent/Dockerfile`](agent/Dockerfile) (la API usa el target `runtime`).
 
 ### Desde la consola
 
@@ -231,6 +255,7 @@ Todas las variables viven en `.env` (local) o en SSM (AWS). Plantilla: [`.env.ex
 | `LANGSMITH_API_KEY` / `LANGSMITH_PROJECT` | agent, rag | Trazas (opcional) |
 | `SITE_ADDRESS` | web | `:80` en local; el dominio en AWS (HTTPS automático) |
 | `MAX_AGENT_ITERATIONS` / `MAX_AGENT_RETRIES` | agent | 4 / 1 por defecto |
+| `STUDIO_USER_ID` | studio | Usuario (Supabase) de los turnos lanzados desde LangGraph Studio; solo local |
 
 ---
 

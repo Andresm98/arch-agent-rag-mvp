@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
     max_agent_iterations: int = 4
     max_agent_retries: int = 1
+
+    # LangGraph Studio: usuario con el que se ejecutan los turnos lanzados desde Studio
+    studio_user_id: str | None = None
     rate_limit_per_minute: int = 10
 
 

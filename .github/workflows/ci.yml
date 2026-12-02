@@ -4,8 +4,10 @@ name: CI
 on:
   push:
     branches: [develop]
+    paths-ignore: ["docs/**", "*.md"] # solo documentación: no se ejecuta
   pull_request:
     branches: [develop, main, master]
+    paths-ignore: ["docs/**", "*.md"]
   workflow_dispatch:
 
 jobs:

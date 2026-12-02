@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import time
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -61,6 +62,14 @@ class AskAgentCommand:
     user_id: str
     conversation_id: str
     question: str
+
+
+class TurnInput(TypedDict, total=False):
+    """Entrada del grafo. En LangGraph Studio basta con `question`; usuario y conversación son opcionales."""
+
+    question: str
+    user_id: str
+    conversation_id: str
 
 
 class TurnState(TypedDict, total=False):
@@ -118,6 +127,7 @@ class AskAgentUseCase:
         max_iterations: int = 5,
         max_retries: int = 1,
         history_turns: int = 8,
+        default_user_id: str | None = None,
     ) -> None:
         self._llm = llm
         self._embeddings = embeddings
@@ -131,12 +141,13 @@ class AskAgentUseCase:
         self._max_iterations = max_iterations
         self._max_retries = max_retries  # tope de refine & retry por turno (latencia acotada)
         self._history_turns = history_turns
+        self._default_user_id = default_user_id  # usuario para ejecuciones sin usuario (LangGraph Studio)
         self._graph = self._build_graph()
 
     # ─────────────────────────────── grafo ───────────────────────────────
 
     def _build_graph(self):
-        g = StateGraph(TurnState)
+        g = StateGraph(TurnState, input_schema=TurnInput)
         g.add_node("start", self._n_start)
         g.add_node("memory_load", self._n_memory_load)
         g.add_node("planner", self._n_planner)
@@ -162,6 +173,10 @@ class AskAgentUseCase:
         g.add_edge("memory_write", "memory_archive")
         g.add_edge("memory_archive", END)
         return g.compile()
+
+    def graph_for_run(self):
+        """Grafo listo para ejecutarse fuera de la API (LangGraph Studio): con su runtime propio."""
+        return self._graph.with_config(configurable={"runtime": _Runtime()})
 
     def graph_mermaid(self) -> str:
         """Diagrama del grafo generado por LangGraph (lo muestra el front)."""
@@ -215,12 +230,23 @@ class AskAgentUseCase:
 
     async def _n_start(self, s: TurnState, config: RunnableConfig) -> TurnState:
         """USER: conversación multiturno (historial + número de turno)."""
-        await self._conversations.ensure(s["conversation_id"], s["user_id"], title=s["question"][:80])
-        history = await self._conversations.recent_turns(s["conversation_id"], self._history_turns)
-        turn = await self._conversations.count_turns(s["conversation_id"]) + 1
-        await self._conversations.append(s["conversation_id"], "user", {"text": s["question"]})
+        user_id = s.get("user_id") or self._default_user_id
+        if not user_id:
+            raise ValueError("Falta user_id (o STUDIO_USER_ID para ejecuciones desde LangGraph Studio)")
+        conversation_id = s.get("conversation_id") or str(uuid.uuid4())
+        await self._conversations.ensure(conversation_id, user_id, title=s["question"][:80])
+        history = await self._conversations.recent_turns(conversation_id, self._history_turns)
+        turn = await self._conversations.count_turns(conversation_id) + 1
+        await self._conversations.append(conversation_id, "user", {"text": s["question"]})
         self._emit(config, "start", "start", Phase.USER, question=s["question"], turn=turn, history_turns=len(history))
-        return {"history": history, "turn": turn}
+        return {
+            "user_id": user_id,
+            "conversation_id": conversation_id,
+            "history": history,
+            "turn": turn,
+            "iterations": s.get("iterations", 0),
+            "retries": s.get("retries", 0),
+        }
 
     async def _n_memory_load(self, s: TurnState, config: RunnableConfig) -> TurnState:
         """MEMORY (lectura): estilo del usuario + recuerdos relevantes."""

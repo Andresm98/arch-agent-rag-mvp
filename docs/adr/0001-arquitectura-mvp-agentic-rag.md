@@ -126,6 +126,12 @@ graph TD
 | `memory_write` | Aprende el estilo del usuario | `UserMemoryRepository` |
 | `memory_archive` | Archiva el turno completo en S3 | `InteractionArchivePort` |
 
+**LangGraph Studio (solo desarrollo).** El grafo compilado se expone tal cual a `langgraph dev` mediante un factory
+(`entrypoints/studio.py`, registrado en `agent/langgraph.json`) que construye el contenedor de dependencias real una
+vez y entrega `graph_for_run()` (el grafo con su runtime por ejecución). La entrada mínima es `TurnInput`
+(`question`; `user_id` y `conversation_id` opcionales, con `STUDIO_USER_ID` como usuario por defecto). Corre como el
+servicio `studio` de docker-compose (target `studio` del Dockerfile, perfil `studio`); no forma parte del despliegue.
+
 ---
 
 ## 5. Memoria del agente (evaluación)

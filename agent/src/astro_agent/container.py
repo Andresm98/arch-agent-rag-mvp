@@ -117,5 +117,6 @@ async def build_container(settings: Settings) -> Container:
         learner=learn.execute,
         max_iterations=settings.max_agent_iterations,
         max_retries=settings.max_agent_retries,
+        default_user_id=settings.studio_user_id,
     )
     return Container(settings, db, ask, learn, memory, conversations, rag, "langsmith" if tracer.enabled else "off")

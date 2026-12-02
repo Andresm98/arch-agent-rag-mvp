@@ -40,7 +40,9 @@ services:
   api:
     <<: *python-env
     image: astro-agent:local
-    build: ./agent
+    build:
+      context: ./agent
+      target: runtime
     environment:
       MCP_URL: http://mcp-server:8001/mcp
       RAG_URL: http://rag-api:8002
@@ -58,6 +60,22 @@ services:
     image: astro-rag:local
     command: ["python", "-m", "astro_rag.entrypoints.workers.sync_worker"]
     depends_on: [rag-api]
+
+  # LangGraph Studio (solo local): `docker compose --profile studio up -d studio`
+  # y abre https://smith.langchain.com/studio/?baseUrl=http://127.0.0.1:2024
+  studio:
+    <<: *python-env
+    image: astro-agent-studio:local
+    build:
+      context: ./agent
+      target: studio
+    environment:
+      MCP_URL: http://mcp-server:8001/mcp
+      RAG_URL: http://rag-api:8002
+      INTERACTIONS_BUCKET: ${DOCS_BUCKET:-}
+    ports: ["2024:2024"]
+    depends_on: [rag-api, mcp-server]
+    profiles: ["studio"]
 
   mcp-server:
     image: astro-mcp:local

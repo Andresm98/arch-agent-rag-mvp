@@ -159,3 +159,14 @@ async def test_turn_report_is_saved_with_the_answer():
     types = [e["type"] for e in report["events"]]
     assert {"memory_load", "tool_call", "retrieval", "check", "augment", "citations", "done"} <= set(types)
     assert "token" not in types
+
+
+async def test_graph_runs_standalone_like_langgraph_studio():
+    """Studio invoca el grafo directo, con solo la pregunta: usuario por defecto y conversación nueva."""
+    planner = FakePlanner([PlannerStep(tool_calls=[call("search_kb", query="h0")]), PlannerStep(text="listo")])
+    uc, f = build(planner, [{"sufficient": True}], "respuesta [a]", [ev("a", "s")])
+    uc._default_user_id = "studio-user"
+    final = await uc.graph_for_run().ainvoke({"question": "¿Qué da Planck?"})
+    assert final["user_id"] == "studio-user" and final["conversation_id"]
+    assert final["answer"].strip() == "respuesta [a]" and final["citations"][0]["ref"] == "a"
+    assert f["archive"].turns and f["convs"].messages[-1][0] == "assistant"
