@@ -2,8 +2,16 @@
 {$SITE_ADDRESS::80} {
 	encode zstd gzip
 
-	# API del agente (SSE: sin buffering)
+	# Canal Microsoft Teams (ADR-0002): Azure Bot Service → teams-channel. Va ANTES de /api/*.
+	handle /teams/* {
+		reverse_proxy teams-channel:3978
+	}
+
+	# API del agente (SSE: sin buffering). Las cabeceras de canal de confianza solo valen por la red
+	# interna (teams-channel → api): desde internet se eliminan para que nadie suplante un usuario.
 	handle /api/* {
+		request_header -X-Channel-Principal
+		request_header -X-Channel-Display-Name
 		reverse_proxy api:8000 {
 			flush_interval -1
 		}

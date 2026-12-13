@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        service: [agent, rag_service, mcp_server]
+        service: [agent, rag_service, mcp_server, teams_channel]
     defaults:
       run:
         working-directory: ${{ matrix.service }}
@@ -79,17 +79,34 @@ jobs:
           ADS_API_TOKEN: ${{ secrets.ADS_API_TOKEN }}
           LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          # Canal Teams (ADR-0002): opcionales. Sin ellos el bot queda deshabilitado y el resto despliega igual.
+          AGENT_SERVICE_TOKEN: ${{ secrets.AGENT_SERVICE_TOKEN }}
+          TEAMS_BOT_CLIENT_ID: ${{ vars.TEAMS_BOT_CLIENT_ID }}
+          TEAMS_BOT_TENANT_ID: ${{ vars.TEAMS_BOT_TENANT_ID }}
+          TEAMS_BOT_CLIENT_SECRET: ${{ secrets.TEAMS_BOT_CLIENT_SECRET }}
+          TEAMS_DATABASE_URL: ${{ secrets.TEAMS_DATABASE_URL }}
         run: |
           put() {
             [ -n "$2" ] || { echo "::warning::$1 vacío, se omite"; return 0; }
             aws ssm put-parameter --name "$SSM_PREFIX/$1" --type SecureString --overwrite --value "$2" >/dev/null
             echo "ok $SSM_PREFIX/$1"
           }
+          # Opcionales (canal Teams): vacío en GitHub = se BORRA de SSM. Si no, la EC2 seguiría leyendo el valor
+          # anterior y "quitar el secreto para pausar el canal" no tendría efecto.
+          put_optional() {
+            if [ -n "$2" ]; then put "$1" "$2"; return; fi
+            aws ssm delete-parameter --name "$SSM_PREFIX/$1" >/dev/null 2>&1 && echo "borrado $SSM_PREFIX/$1" || true
+          }
           put openai_api_key "$OPENAI_API_KEY"
           put supabase_service_key "$SUPABASE_SERVICE_KEY"
           put supabase_url "$SUPABASE_URL"
           put ads_api_token "$ADS_API_TOKEN"
           put langsmith_api_key "$LANGSMITH_API_KEY"
+          put_optional agent_service_token "$AGENT_SERVICE_TOKEN"
+          put_optional teams_bot_client_id "$TEAMS_BOT_CLIENT_ID"
+          put_optional teams_bot_tenant_id "$TEAMS_BOT_TENANT_ID"
+          put_optional teams_bot_client_secret "$TEAMS_BOT_CLIENT_SECRET"
+          put_optional teams_database_url "$TEAMS_DATABASE_URL"
 
       - uses: hashicorp/setup-terraform@v3
         with:
@@ -107,11 +124,11 @@ jobs:
             -var "openai_model=${{ vars.OPENAI_MODEL || 'gpt-5.4-mini' }}"
           echo "APP_URL=$(terraform output -raw app_url)" >> "$GITHUB_ENV"
 
-      # La EC2 instala Docker y construye 5 imágenes: puede tardar ~10-15 min la primera vez.
+      # La EC2 instala Docker y construye 6 imágenes: puede tardar ~10-15 min la primera vez.
       - name: Health check (build en la EC2 + certificado TLS)
         run: |
           for i in $(seq 1 80); do
-            if curl -fsS "$APP_URL/health" && curl -fsS -o /dev/null "$APP_URL/"; then
+            if curl -fsS "$APP_URL/health" && curl -fsS -o /dev/null "$APP_URL/"               && curl -fsS -o /dev/null "$APP_URL/teams/health"; then
               echo; echo "App OK: $APP_URL"; exit 0
             fi
             echo "Esperando la app ($i/80)..."; sleep 15
@@ -123,6 +140,7 @@ jobs:
           {
             echo "### Desplegado"
             echo "- App (front + /api): $APP_URL"
+            echo "- Endpoint del bot de Teams (Azure Bot Service): $APP_URL/teams/messages"
             echo "- Commit: ${{ github.sha }}"
           } >> "$GITHUB_STEP_SUMMARY"
 

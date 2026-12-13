@@ -38,8 +38,12 @@ line-length = 120
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["E", "F", "I", "UP", "B", "TID251"]
 ignore = ["B008"]  # Depends() en defaults es el patrón de FastAPI
+
+# Guardarraíl G5 (ADR-0002 §11): el agente es agnóstico del canal. El SDK de Microsoft vive solo en teams_channel/.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"microsoft_agents".msg = "El agente no conoce canales: el SDK de Microsoft solo se usa en teams_channel/ (ADR-0002 G5)"
 
 [tool.ruff.lint.per-file-ignores]
 # Textos de prompts: las líneas largas son intencionales

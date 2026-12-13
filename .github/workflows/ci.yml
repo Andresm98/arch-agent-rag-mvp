@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [agent, rag_service, mcp_server] # cada servicio se prueba y construye por separado
+        service: [agent, rag_service, mcp_server, teams_channel] # cada servicio se prueba y construye por separado
     defaults:
       run:
         working-directory: ${{ matrix.service }}
@@ -66,3 +66,23 @@ jobs:
       - run: terraform fmt -check -recursive infra
       - run: terraform -chdir=infra/bootstrap init -backend=false && terraform -chdir=infra/bootstrap validate
       - run: terraform -chdir=infra/main init -backend=false && terraform -chdir=infra/main validate
+      - run: terraform -chdir=infra/teams-bot init -backend=false && terraform -chdir=infra/teams-bot validate
+
+  teams-app-package:
+    # Paquete de la app de Teams (ADR-0002 §14): manifiesto válido y zip como artefacto.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Empaquetar appPackage.zip (placeholders de ejemplo)
+        env:
+          TEAMS_APP_ID: 00000000-0000-0000-0000-000000000000
+          BOT_ID: 00000000-0000-0000-0000-000000000000
+          BOT_DOMAIN: example.invalid
+        run: python teams_channel/scripts/package_app.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: teams-app-package
+          path: teams_channel/build/appPackage.zip

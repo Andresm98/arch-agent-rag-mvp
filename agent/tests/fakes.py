@@ -110,6 +110,9 @@ class FakeScience:
             raise SourceNotConfigured("NASA ADS requiere ADS_API_TOKEN")
         return []
 
+    async def list_tools(self):
+        return [{"name": "search_openalex", "description": "OpenAlex"}, {"name": "search_ads", "description": "ADS"}]
+
 
 class FakeMemory:
     async def get_profile(self, user_id: str) -> UserProfile:
@@ -160,8 +163,12 @@ class _Span:
 class FakeTracer:
     enabled = False
 
+    def __init__(self) -> None:
+        self.spans: list[dict] = []
+
     @asynccontextmanager
-    async def span(self, name, run_type="chain", inputs=None):
+    async def span(self, name, run_type="chain", inputs=None, *, run_id=None, metadata=None):
+        self.spans.append({"name": name, "run_id": run_id, "metadata": metadata or {}})
         yield _Span()
 
     def propagation_headers(self) -> dict:

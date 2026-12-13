@@ -1,0 +1,11 @@
+# Nivel 2 (ADR-0002 §13): Teams real contra el stack local, a través de Microsoft Dev Tunnels.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.devtunnel.yml up -d teams-channel
+#   devtunnel host astro-teams                 # túnel persistente → http://localhost:3978
+#
+# Publica SOLO el bot y SOLO en loopback: el túnel expone /teams/messages, no la web ni /api.
+# Con CONNECTIONS__* reales y sin ANONYMOUS_ALLOWED, el SDK rechaza todo lo que no traiga un JWT de Bot Service.
+services:
+  teams-channel:
+    ports:
+      - "127.0.0.1:3978:3978"

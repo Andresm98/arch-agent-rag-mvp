@@ -1,0 +1,58 @@
+[project]
+name = "astro-teams"
+version = "0.1.0"
+description = "Adaptador de canal Microsoft Teams: recibe Activities (Agents SDK), consume /api/chat del agente por SSE y lo pinta en Teams."
+requires-python = ">=3.12"
+dependencies = [
+  "microsoft-agents-hosting-fastapi>=1.10,<2",
+  "microsoft-agents-hosting-teams>=1.10,<2",
+  "microsoft-agents-authentication-msal>=1.10,<2",
+  "microsoft-agents-activity>=1.10,<2",
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "httpx>=0.27",
+  "pydantic>=2.9",
+  "pydantic-settings>=2.6",
+  "asyncpg>=0.30",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/astro_teams"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "TID"]
+ignore = ["B008"]  # Depends() en defaults es el patrón de FastAPI
+
+# ── Guardarraíl G1 (ADR-0002 §11): el canal es agnóstico del proveedor cloud. Ningún SDK de nube.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"boto3".msg = "G1: teams_channel no depende de SDKs de nube (ADR-0002 §11)"
+"botocore".msg = "G1: teams_channel no depende de SDKs de nube (ADR-0002 §11)"
+"aiobotocore".msg = "G1: teams_channel no depende de SDKs de nube (ADR-0002 §11)"
+"google.cloud".msg = "G1: teams_channel no depende de SDKs de nube (ADR-0002 §11)"
+"azure.storage".msg = "G1: teams_channel no depende de SDKs de nube (ADR-0002 §11)"
+"azure.cosmos".msg = "G1: teams_channel no depende de SDKs de nube (ADR-0002 §11)"
+"azure.keyvault".msg = "G1: teams_channel no depende de SDKs de nube (ADR-0002 §11)"
+"supabase".msg = "G4: persistencia solo por Postgres estándar (asyncpg), no por SDKs de proveedor"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*.py" = ["E501"]
+"src/astro_teams/infrastructure/cards/*.py" = ["E501"]  # textos de tarjetas
+
+[tool.ruff.lint.isort]
+known-first-party = ["astro_teams"]

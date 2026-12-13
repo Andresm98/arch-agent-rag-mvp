@@ -212,9 +212,9 @@ flowchart LR
 
 | Workflow | Se ejecuta | Qué hace |
 |---|---|---|
-| [`ci.yml`](../.github/workflows/ci.yml) | Push a `develop`, pull requests hacia `develop`/`main`/`master` y manual | Lint, formato, tests e imagen por servicio; typecheck e imagen del front; valida el compose y Terraform |
-| [`cd.yml`](../.github/workflows/cd.yml) | Push a `main`/`master` y manual (`deploy` o `destroy`) | Tests, secretos a SSM, `terraform apply` y health check. `destroy` da de baja la EC2 y conserva Supabase y S3 |
-| [`ingest_rag.yml`](../.github/workflows/ingest_rag.yml) | Invocado por el CD y manual | Sube a S3 los documentos de muestra que aún no existen |
+| [`ci.yml`](../../.github/workflows/ci.yml) | Push a `develop`, pull requests hacia `develop`/`main`/`master` y manual | Lint, formato, tests e imagen por servicio; typecheck e imagen del front; valida el compose y Terraform |
+| [`cd.yml`](../../.github/workflows/cd.yml) | Push a `main`/`master` y manual (`deploy` o `destroy`) | Tests, secretos a SSM, `terraform apply` y health check. `destroy` da de baja la EC2 y conserva Supabase y S3 |
+| [`ingest_rag.yml`](../../.github/workflows/ingest_rag.yml) | Invocado por el CD y manual | Sube a S3 los documentos de muestra que aún no existen |
 
 Un cambio que solo toca `docs/` o archivos Markdown de la raíz **no ejecuta** el CI ni el CD.
 
@@ -223,7 +223,7 @@ Un cambio que solo toca `docs/` o archivos Markdown de la raíz **no ejecuta** e
 ## Estado de validación
 
 Solo se considera probado lo que tiene evidencia: una ejecución de GitHub Actions o el registro del
-[README §11](../README.md#11-estado-actual-y-limitaciones).
+[README §11](../../README.md#11-estado-actual-y-limitaciones).
 
 | Área | Estado | Evidencia |
 |---|---|---|
@@ -321,10 +321,10 @@ Con `destroy` se apaga todo lo facturable de la EC2; Supabase y S3 se conservan.
 
 | Documento | Contenido |
 |---|---|
-| [README](../README.md) | Qué hace, puesta en marcha local, configuración y despliegue |
-| [ADR-0001](adr/0001-arquitectura-mvp-agentic-rag.md) | Decisiones de arquitectura y su justificación |
-| [`.env.example`](../.env.example) | Todas las variables de configuración |
-| [`supabase/migrations/`](../supabase/migrations/) | Esquema de datos, vectores y RLS |
-| [`infra/`](../infra/) | Terraform: `bootstrap/` (una vez) y `main/` (cada despliegue) |
+| [README](../../README.md) | Qué hace, puesta en marcha local, configuración y despliegue |
+| [ADR-0001](../adr/0001-arquitectura-mvp-agentic-rag.md) | Decisiones de arquitectura y su justificación |
+| [`.env.example`](../../.env.example) | Todas las variables de configuración |
+| [`supabase/migrations/`](../../supabase/migrations/) | Esquema de datos, vectores y RLS |
+| [`infra/`](../../infra/) | Terraform: `bootstrap/` (una vez) y `main/` (cada despliegue) |
 
 Este informe no incluye ningún valor secreto.

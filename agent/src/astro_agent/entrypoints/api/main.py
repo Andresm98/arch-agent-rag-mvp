@@ -10,7 +10,7 @@ from collections import defaultdict, deque
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from astro_agent.application.use_cases.ask_agent import AskAgentCommand
 from astro_agent.config import get_settings
 from astro_agent.container import Container, build_container
+from astro_agent.entrypoints.api.auth import CompositeAuth, Principal, ServiceChannelAuth, SupabaseJwtAuth
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("api")
@@ -26,6 +27,7 @@ log = logging.getLogger("api")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.container = await build_container(get_settings())
+    app.state.auth = build_auth(app.state.container)
     yield
 
 
@@ -42,31 +44,34 @@ def container(request: Request) -> Container:
     return request.app.state.container
 
 
-async def current_user(authorization: str = Header(default=""), c: Container = Depends(container)) -> str:
-    """Valida el JWT de Supabase Auth y devuelve el user_id."""
-    token = authorization.removeprefix("Bearer ").strip()
-    if not token:
-        raise HTTPException(401, "Falta el token")
-    try:
-        res = await c.db.auth.get_user(token)
-    except Exception as exc:
-        raise HTTPException(401, "Token inválido") from exc
-    if not res or not res.user:
-        raise HTTPException(401, "Token inválido")
-    return res.user.id
+def build_auth(c: Container) -> CompositeAuth:
+    """Canales de confianza primero (si traen X-Channel-Principal), luego el JWT web de Supabase."""
+    trusted = {ch.strip().lower() for ch in c.settings.trusted_channels.split(",") if ch.strip()}
+    return CompositeAuth(
+        ServiceChannelAuth(c.settings.agent_service_token, trusted, c.identities),
+        SupabaseJwtAuth(c.db),
+    )
+
+
+async def current_principal(request: Request) -> Principal:
+    return await request.app.state.auth.authenticate(request)
+
+
+async def current_user(principal: Principal = Depends(current_principal)) -> str:
+    return principal.user_id
 
 
 _hits: dict[str, deque[float]] = defaultdict(deque)
 
 
-def rate_limit(user_id: str = Depends(current_user), c: Container = Depends(container)) -> str:
-    now, window = time.monotonic(), _hits[user_id]
+def rate_limit(principal: Principal = Depends(current_principal), c: Container = Depends(container)) -> Principal:
+    now, window = time.monotonic(), _hits[principal.user_id]
     while window and now - window[0] > 60:
         window.popleft()
     if len(window) >= c.settings.rate_limit_per_minute:
         raise HTTPException(429, "Demasiadas consultas, espera un minuto")
     window.append(now)
-    return user_id
+    return principal
 
 
 class ChatRequest(BaseModel):
@@ -80,8 +85,10 @@ async def health() -> dict:
 
 
 @app.post("/api/chat")
-async def chat(body: ChatRequest, user_id: str = Depends(rate_limit), c: Container = Depends(container)):
-    cmd = AskAgentCommand(user_id, body.conversation_id or str(uuid.uuid4()), body.question)
+async def chat(body: ChatRequest, principal: Principal = Depends(rate_limit), c: Container = Depends(container)):
+    cmd = AskAgentCommand(
+        principal.user_id, body.conversation_id or str(uuid.uuid4()), body.question, channel=principal.channel
+    )
 
     async def events() -> AsyncIterator[str]:
         yield _sse("conversation", {"conversation_id": cmd.conversation_id})
@@ -125,6 +132,26 @@ async def rag_stats(
 async def agent_graph(_: str = Depends(current_user), c: Container = Depends(container)) -> dict:
     """Grafo LangGraph del agente (Mermaid generado por LangGraph): nodos y aristas reales del turno."""
     return {"mermaid": c.ask_agent.graph_mermaid(), "tracing": c.tracing}
+
+
+@app.get("/api/agent/capabilities")
+async def agent_capabilities(_: str = Depends(current_user), c: Container = Depends(container)) -> dict:
+    """Herramientas del agente + servidores MCP (descubiertos en vivo) + modelos. Lo usan la web y Teams (/tools)."""
+    return await c.capabilities.execute()
+
+
+class FeedbackRequest(BaseModel):
+    run_id: uuid.UUID
+    score: int = Field(ge=0, le=1)  # 1 = 👍 · 0 = 👎
+    comment: str | None = Field(default=None, max_length=1000)
+
+
+@app.post("/api/feedback", status_code=204)
+async def feedback(
+    body: FeedbackRequest, principal: Principal = Depends(current_principal), c: Container = Depends(container)
+) -> None:
+    """Valoración de un turno (run_id del evento `done`) → feedback en LangSmith."""
+    await c.feedback.record(str(body.run_id), body.score, body.comment, principal.user_id, principal.channel)
 
 
 # ---------- Historial de chats ----------

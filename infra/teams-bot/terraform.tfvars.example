@@ -1,0 +1,5 @@
+# Copia a terraform.tfvars (ignorado por git) y completa.
+tenant_id          = "<GUID del tenant M365, p. ej. el de anaxapeiron666.onmicrosoft.com>"
+subscription_id    = "<GUID de la suscripción de Azure creada DENTRO de ese tenant>"
+messaging_endpoint = "https://<ip-con-guiones>.sslip.io/teams/messages"
+# bot_name         = "astro-agent-teams"   # único global
