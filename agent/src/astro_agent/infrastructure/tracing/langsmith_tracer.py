@@ -21,7 +21,15 @@ class NoopTracer:
     enabled = False
 
     @asynccontextmanager
-    async def span(self, name: str, run_type: str = "chain", inputs: dict[str, Any] | None = None) -> AsyncIterator:
+    async def span(
+        self,
+        name: str,
+        run_type: str = "chain",
+        inputs: dict[str, Any] | None = None,
+        *,
+        run_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> AsyncIterator:
         yield _NoopSpan()
 
     def propagation_headers(self) -> dict[str, str]:
@@ -44,11 +52,25 @@ class LangSmithTracer:
         self._service = service
 
     @asynccontextmanager
-    async def span(self, name: str, run_type: str = "chain", inputs: dict[str, Any] | None = None) -> AsyncIterator:
+    async def span(
+        self,
+        name: str,
+        run_type: str = "chain",
+        inputs: dict[str, Any] | None = None,
+        *,
+        run_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> AsyncIterator:
         from langsmith import trace
 
         async with trace(
-            name, run_type=run_type, inputs=inputs or {}, project_name=self._project, tags=[self._service]
+            name,
+            run_type=run_type,
+            inputs=inputs or {},
+            project_name=self._project,
+            tags=[self._service, *([f"channel:{metadata['channel']}"] if metadata and metadata.get("channel") else [])],
+            metadata=metadata or {},
+            run_id=run_id,
         ) as run:
             yield _LangSmithSpan(run)
 

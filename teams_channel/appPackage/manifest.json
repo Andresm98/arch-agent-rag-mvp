@@ -1,0 +1,62 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.31/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.31",
+  "version": "${{APP_VERSION}}",
+  "id": "${{TEAMS_APP_ID}}",
+  "localizationInfo": {
+    "defaultLanguageTag": "es"
+  },
+  "developer": {
+    "name": "Astro Agent",
+    "websiteUrl": "https://${{BOT_DOMAIN}}",
+    "privacyUrl": "https://${{BOT_DOMAIN}}/privacidad",
+    "termsOfUseUrl": "https://${{BOT_DOMAIN}}/terminos"
+  },
+  "name": {
+    "short": "Astro Agent",
+    "full": "Astro Agent · Agentic RAG para controversias de astrofísica"
+  },
+  "description": {
+    "short": "Analiza controversias de astrofísica con evidencia de todas las posturas.",
+    "full": "Agente conversacional Agentic RAG: ante cada pregunta planifica, busca evidencia de todas las posturas en una base de conocimiento curada y en fuentes externas (OpenAlex y NASA ADS por MCP), verifica si alcanza, reintenta si falta y responde citando fuentes. Aprende tu estilo de forma privada. Comandos: tools, perfil, olvidar, nuevo, historial, grafo y ayuda. En canales y chats grupales responde cuando lo mencionas."
+  },
+  "icons": {
+    "color": "color.png",
+    "outline": "outline.png"
+  },
+  "accentColor": "#0B1F3A",
+  "bots": [
+    {
+      "botId": "${{BOT_ID}}",
+      "scopes": ["personal", "team", "groupChat"],
+      "supportsFiles": false,
+      "isNotificationOnly": false,
+      "commandLists": [
+        {
+          "scopes": ["personal"],
+          "commands": [
+            { "title": "tools", "description": "Herramientas del agente y servidores MCP" },
+            { "title": "perfil", "description": "Lo que el agente aprendió de tu estilo" },
+            { "title": "olvidar", "description": "Borrar tu memoria de estilo (con confirmación)" },
+            { "title": "nuevo", "description": "Empezar una conversación nueva" },
+            { "title": "historial", "description": "Tus conversaciones recientes para retomarlas" },
+            { "title": "grafo", "description": "Ver el grafo LangGraph del agente en vivo" },
+            { "title": "ayuda", "description": "Qué hace el agente y cómo usarlo" }
+          ]
+        },
+        {
+          "scopes": ["team", "groupChat"],
+          "commands": [
+            { "title": "tools", "description": "Herramientas del agente y servidores MCP" },
+            { "title": "nuevo", "description": "Empezar una conversación nueva en este hilo" },
+            { "title": "grafo", "description": "Ver el grafo LangGraph del agente en vivo" },
+            { "title": "ayuda", "description": "Qué hace el agente y cómo usarlo" }
+          ]
+        }
+      ]
+    }
+  ],
+  "permissions": ["identity", "messageTeamMembers"],
+  "validDomains": ["${{BOT_DOMAIN}}"],
+  "supportsChannelFeatures": "tier1"
+}

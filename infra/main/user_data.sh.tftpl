@@ -6,7 +6,7 @@ set -euxo pipefail
 exec > /var/log/astro-bootstrap.log 2>&1
 export HOME=/root
 
-# Swap: construir 5 imágenes (incluido Nuxt) sin quedarse sin memoria.
+# Swap: construir 6 imágenes (incluido Nuxt) sin quedarse sin memoria.
 fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
 
 apt-get update
@@ -53,6 +53,15 @@ AWS_REGION=${region}
 DOCS_BUCKET=${docs_bucket}
 DOCS_PREFIX=docs/
 SYNC_INTERVAL_SECONDS=300
+
+# Canal Microsoft Teams (ADR-0002). Vacíos = bot deshabilitado; el resto de la app no se ve afectado.
+AGENT_SERVICE_TOKEN=$(ssm agent_service_token)
+TRUSTED_CHANNELS=teams
+CONNECTIONS__SERVICE_CONNECTION__SETTINGS__CLIENTID=$(ssm teams_bot_client_id)
+CONNECTIONS__SERVICE_CONNECTION__SETTINGS__CLIENTSECRET=$(ssm teams_bot_client_secret)
+CONNECTIONS__SERVICE_CONNECTION__SETTINGS__TENANTID=$(ssm teams_bot_tenant_id)
+TEAMS_DATABASE_URL=$(ssm teams_database_url)
+WEB_URL=https://${app_domain}
 EOF
 chmod 600 .env
 

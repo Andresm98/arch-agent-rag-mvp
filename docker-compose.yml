@@ -9,6 +9,7 @@
 #   rag-api            rag_service/  RAG: R · Retrieval, A · Augmentation, G · Generation, ingesta en vivo
 #   rag-ingest-worker  rag_service/  RAG: indexado offline S3 docs/ → chunks → embeddings → pgvector
 #   mcp-server         mcp_server/   Fuentes externas por MCP (OpenAlex, NASA ADS)
+#   teams-channel      teams_channel/ Canal Microsoft Teams (Agents SDK): Caddy enruta /teams/* (ADR-0002)
 #
 # Supabase (Postgres + pgvector + Auth) es externo en ambos ambientes:
 #   local → `npx supabase start` · AWS → proyecto en supabase.com
@@ -34,7 +35,7 @@ services:
     ports: ["80:80", "443:443"]
     volumes:
       - caddy_data:/data # certificados TLS en AWS
-    depends_on: [api]
+    depends_on: [api, teams-channel]
     restart: unless-stopped
 
   api:
@@ -76,6 +77,28 @@ services:
     ports: ["2024:2024"]
     depends_on: [rag-api, mcp-server]
     profiles: ["studio"]
+
+  # Canal Microsoft Teams (ADR-0002). Azure Bot Service → Caddy /teams/messages → aquí → api por la red interna.
+  # Sin credenciales de Teams arranca igual (bot deshabilitado). Local con Agents Playground: ver teams_channel/README.md
+  teams-channel:
+    image: astro-teams:local
+    build: ./teams_channel
+    extra_hosts: ["host.docker.internal:host-gateway"] # Supabase local desde el contenedor
+    # Mínimo privilegio (ADR-0002 §9): sin env_file, el canal NO recibe OPENAI_API_KEY ni SUPABASE_SERVICE_KEY.
+    # Compose toma los valores del .env del proyecto; si faltan, llegan vacíos (bot deshabilitado pero sano).
+    environment:
+      AGENT_URL: http://api:8000
+      AGENT_SERVICE_TOKEN: ${AGENT_SERVICE_TOKEN:-}
+      TEAMS_DATABASE_URL: ${TEAMS_DATABASE_URL:-}
+      WEB_URL: ${WEB_URL:-}
+      CONNECTIONS__SERVICE_CONNECTION__SETTINGS__CLIENTID: ${CONNECTIONS__SERVICE_CONNECTION__SETTINGS__CLIENTID:-}
+      CONNECTIONS__SERVICE_CONNECTION__SETTINGS__CLIENTSECRET: ${CONNECTIONS__SERVICE_CONNECTION__SETTINGS__CLIENTSECRET:-}
+      CONNECTIONS__SERVICE_CONNECTION__SETTINGS__TENANTID: ${CONNECTIONS__SERVICE_CONNECTION__SETTINGS__TENANTID:-}
+      # SOLO local (Agents Playground). En la nube no existe en el .env → vacío → validación JWT activa.
+      CONNECTIONS__SERVICE_CONNECTION__SETTINGS__ANONYMOUS_ALLOWED: ${CONNECTIONS__SERVICE_CONNECTION__SETTINGS__ANONYMOUS_ALLOWED:-}
+    depends_on: [api]
+    restart: unless-stopped
+    # Sin puertos publicados: Caddy enruta /teams/* a teams-channel:3978.
 
   mcp-server:
     image: astro-mcp:local

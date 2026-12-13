@@ -6,17 +6,20 @@ from dataclasses import dataclass
 
 from supabase import AsyncClient, acreate_client
 
-from astro_agent.application.ports import EmbeddingsPort, LLMPort
+from astro_agent.application.ports import EmbeddingsPort, FeedbackPort, LLMPort
 from astro_agent.application.use_cases.ask_agent import AskAgentUseCase
+from astro_agent.application.use_cases.describe_capabilities import DescribeCapabilitiesUseCase
 from astro_agent.application.use_cases.learn_from_turn import LearnFromTurnUseCase
 from astro_agent.config import Settings
 from astro_agent.infrastructure.archive.s3_interactions import NoopInteractionArchive, S3InteractionArchive
+from astro_agent.infrastructure.persistence.supabase_channel_identities import SupabaseChannelIdentityRepository
 from astro_agent.infrastructure.persistence.supabase_repositories import (
     SupabaseConversationRepository,
     SupabaseUserMemoryRepository,
 )
 from astro_agent.infrastructure.rag.http_rag_client import HttpRagClient
 from astro_agent.infrastructure.search.mcp_scientific_search import MCPScientificSearch
+from astro_agent.infrastructure.tracing.langsmith_feedback import build_feedback
 from astro_agent.infrastructure.tracing.langsmith_tracer import build_tracer
 
 NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1"
@@ -32,6 +35,9 @@ class Container:
     conversations: SupabaseConversationRepository
     rag: HttpRagClient
     tracing: str
+    capabilities: DescribeCapabilitiesUseCase
+    identities: SupabaseChannelIdentityRepository
+    feedback: FeedbackPort
 
 
 def build_llm(s: Settings, traced: bool) -> LLMPort:
@@ -119,4 +125,20 @@ async def build_container(settings: Settings) -> Container:
         max_retries=settings.max_agent_retries,
         default_user_id=settings.studio_user_id,
     )
-    return Container(settings, db, ask, learn, memory, conversations, rag, "langsmith" if tracer.enabled else "off")
+    models = {
+        "planner": settings.openai_model if settings.llm_provider == "openai" else settings.llm_provider,
+        "light": settings.openai_light_model if settings.llm_provider == "openai" else settings.llm_provider,
+    }
+    return Container(
+        settings,
+        db,
+        ask,
+        learn,
+        memory,
+        conversations,
+        rag,
+        "langsmith" if tracer.enabled else "off",
+        capabilities=DescribeCapabilitiesUseCase(science, models),
+        identities=SupabaseChannelIdentityRepository(db, settings.channel_user_email_domain),
+        feedback=build_feedback(tracer.enabled, settings.langsmith_project),
+    )

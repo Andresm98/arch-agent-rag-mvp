@@ -8,6 +8,9 @@ conversación, **aprende tu estilo** y **aprende del dominio en vivo** mientras 
 Todo el ciclo se ve en tiempo real en la app y queda trazado en LangSmith.
 
 > Decisiones de arquitectura y su porqué: [docs/adr/0001-arquitectura-mvp-agentic-rag.md](docs/adr/0001-arquitectura-mvp-agentic-rag.md)
+>
+> **Canal Microsoft Teams** (agnóstico del proveedor cloud): [docs/adr/0002-integracion-microsoft-teams.md](docs/adr/0002-integracion-microsoft-teams.md)
+> · activación: [docs/teams-dia-d.md](docs/teams-dia-d.md) · bitácora paso a paso: [docs/teams-integracion-paso-a-paso.md](docs/teams-integracion-paso-a-paso.md)
 
 ---
 
@@ -24,6 +27,7 @@ Todo el ciclo se ve en tiempo real en la app y queda trazado en LangSmith.
 9. [CI/CD y despliegue en AWS](#9-cicd-y-despliegue-en-aws)
 10. [Estructura del repositorio](#10-estructura-del-repositorio)
 11. [Estado actual y limitaciones](#11-estado-actual-y-limitaciones)
+12. [Canal Microsoft Teams (híbrido AWS + Azure)](#12-canal-microsoft-teams-híbrido-aws--azure)
 
 ---
 
@@ -67,6 +71,7 @@ flowchart LR
 | `rag-api` | [`rag_service/`](rag_service/) | **El RAG**: dueño del conocimiento. `/retrieve` · `/augment` · `/generate` (SSE) · `/ingest/live` · `/stats` |
 | `rag-ingest-worker` | [`rag_service/`](rag_service/) | Indexado offline: S3 `docs/` → texto → metadatos → chunks → embeddings → pgvector |
 | `mcp-server` | [`mcp_server/`](mcp_server/) | Fuentes externas por **MCP**: OpenAlex (incluye arXiv) y NASA ADS |
+| `teams-channel` | [`teams_channel/`](teams_channel/) | **Canal Microsoft Teams** (Microsoft 365 Agents SDK): traduce los eventos del agente a streaming, citas y tarjetas de Teams. Caddy enruta `/teams/*` ([ADR-0002](docs/adr/0002-integracion-microsoft-teams.md)) |
 
 **El agente y el RAG se complementan pero no se mezclan:** el agente decide *qué* buscar y *cuándo* alcanza; el RAG
 recupera, arma el prompt y genera. Se hablan por HTTP en la red interna, igual que el agente con el servidor MCP.
@@ -148,7 +153,7 @@ npx supabase status                       # anon key y service_role key
 # 2. Configuración
 cp .env.example .env                      # completa las claves (ver §7)
 
-# 3. Toda la app (5 contenedores)
+# 3. Toda la app (6 contenedores, incluido el canal Teams)
 docker compose up -d --build
 
 # 4. Documentos de muestra al bucket (solo sube los que falten)
@@ -256,6 +261,12 @@ Todas las variables viven en `.env` (local) o en SSM (AWS). Plantilla: [`.env.ex
 | `SITE_ADDRESS` | web | `:80` en local; el dominio en AWS (HTTPS automático) |
 | `MAX_AGENT_ITERATIONS` / `MAX_AGENT_RETRIES` | agent | 4 / 1 por defecto |
 | `STUDIO_USER_ID` | studio | Usuario (Supabase) de los turnos lanzados desde LangGraph Studio; solo local |
+| `AGENT_SERVICE_TOKEN` | agent, teams-channel | Token de servicio del canal Teams hacia el agente (*trusted subsystem*). Vacío = canal sin acceso al agente |
+| `TRUSTED_CHANNELS` | agent | Canales que pueden usar el token de servicio (`teams`) |
+| `CONNECTIONS__SERVICE_CONNECTION__SETTINGS__{CLIENTID,CLIENTSECRET,TENANTID}` | teams-channel | Credenciales del bot (Entra ID). Vacías = bot deshabilitado pero sano |
+| `CONNECTIONS__SERVICE_CONNECTION__SETTINGS__ANONYMOUS_ALLOWED` | teams-channel | **Solo local** (Agents Playground). Nunca en la nube |
+| `TEAMS_DATABASE_URL` | teams-channel | Postgres con el rol `teams_channel` (opcional: sin él, el mapa de conversaciones queda en memoria) |
+| `WEB_URL` | teams-channel | URL de la web para los enlaces de las tarjetas |
 
 ---
 
@@ -264,9 +275,10 @@ Todas las variables viven en `.env` (local) o en SSM (AWS). Plantilla: [`.env.ex
 Cada servicio se prueba por separado, sin red (adaptadores falsos gracias a la arquitectura hexagonal):
 
 ```bash
-cd agent       && pip install -e ".[dev]" && ruff check src tests && pytest -q   # 16 tests
-cd rag_service && pip install -e ".[dev]" && ruff check src tests && pytest -q   #  9 tests
-cd mcp_server  && pip install -e ".[dev]" && ruff check src tests && pytest -q   #  5 tests
+cd agent         && pip install -e ".[dev]" && ruff check src tests && pytest -q   # 39 tests
+cd rag_service   && pip install -e ".[dev]" && ruff check src tests && pytest -q   #  9 tests
+cd mcp_server    && pip install -e ".[dev]" && ruff check src tests && pytest -q   #  5 tests
+cd teams_channel && pip install -e ".[dev]" && ruff check src tests && pytest -q   # 66 tests
 cd frontend    && npm ci && npx nuxt typecheck
 ```
 
@@ -311,6 +323,9 @@ HTTPS en `<ip>.sslip.io` (o tu dominio). Levantar o dar de baja: *Actions → CD
 | Variable | `DOCS_BUCKET` | bucket de la base de conocimiento (**ya configurada**) |
 | Variable | `SUPABASE_URL` / `SUPABASE_ANON_KEY` | proyecto de Supabase |
 | Variable | `OPENAI_MODEL` / `LANGSMITH_PROJECT` | opcionales |
+| Secret | `AGENT_SERVICE_TOKEN` | canal Teams (opcional; ver §12) |
+| Secret | `TEAMS_BOT_CLIENT_SECRET` / `TEAMS_DATABASE_URL` | canal Teams (opcionales) |
+| Variable | `TEAMS_BOT_CLIENT_ID` / `TEAMS_BOT_TENANT_ID` | canal Teams (opcionales) |
 
 El CD copia los secretos a SSM (`/astro-agent/*`, con tags `Project=astro-agent`) y la EC2 los lee al arrancar.
 
@@ -329,12 +344,14 @@ agent/            Agente (FastAPI + LangGraph). domain/ · application/ (puertos
 rag_service/      Servicio RAG. domain/ · application/ (retrieve, augment, generate, ingest, sync, ingest_live) ·
                   infrastructure/ (OpenAI, pgvector, S3, extractor) · entrypoints/ (API interna, worker)
 mcp_server/       Servidor MCP (OpenAlex, NASA ADS)
+teams_channel/    Canal Microsoft Teams (Agents SDK + FastAPI): appPackage/ (manifiesto) · scripts/package_app.py
 frontend/         Nuxt 4: chat con historial, Arquitectura en vivo (servicios + grafo LangGraph)
-supabase/         config.toml de la CLI + migraciones 0001–0006
-infra/            Terraform: bootstrap/ (una vez) y main/ (EC2, IAM, user_data con el mismo compose)
+supabase/         config.toml de la CLI + migraciones 0001–0009
+infra/            Terraform: bootstrap/ (una vez), main/ (EC2, IAM, user_data con el mismo compose) y
+                  teams-bot/ (registro del canal Teams: Entra ID + Azure Bot Service, aplicado en local)
 files_ingest/     Documentos de muestra de la base de conocimiento
 scripts/          upload_files_ingest.sh (lo usa el workflow Ingest RAG)
-docs/adr/         Decisiones de arquitectura
+docs/adr/         Decisiones de arquitectura (0001 MVP · 0002 canal Teams) · docs/teams-dia-d.md (activación) · docs/teams-integracion-paso-a-paso.md (bitácora)
 .github/          ci.yml · cd.yml · ingest_rag.yml
 docker-compose.yml  El stack completo (el mismo en local y en AWS)
 ```
@@ -343,11 +360,13 @@ docker-compose.yml  El stack completo (el mismo en local y en AWS)
 
 ## 11. Estado actual y limitaciones
 
-**Funcionando y verificado en local:** los 5 contenedores, chat multiturno con historial, RAG en vivo por sesión,
+**Funcionando y verificado en local:** los 6 contenedores, chat multiturno con historial, RAG en vivo por sesión,
 memoria en Supabase + archivo en S3, OpenAlex y NASA ADS por MCP, grafo LangGraph visible en la app, trazas
-distribuidas en LangSmith. 30 tests pasan; los workflows pasan `actionlint`.
+distribuidas en LangSmith y el **canal Microsoft Teams probado en Teams real** (bot registrado en Azure, contra el
+stack local vía Dev Tunnels). 119 tests pasan (agent 39 · rag 9 · mcp 5 · teams_channel 66).
 
-**Listo para desplegar:** Supabase en la nube (`astro-agent`, migraciones 0001–0007 aplicadas), secretos y variables en
+**Listo para desplegar:** Supabase en la nube (`astro-agent`, migraciones 0001–0007 aplicadas; **0008–0009 del
+canal Teams pendientes**), secretos y variables en
 el environment `production` de GitHub y parámetros en SSM `/astro-agent/*`. **Pendiente:** aplicar `infra/bootstrap`
 y cargar `AWS_DEPLOY_ROLE_ARN` y `TF_STATE_BUCKET`.
 
@@ -358,3 +377,31 @@ y cargar `AWS_DEPLOY_ROLE_ARN` y `TF_STATE_BUCKET`.
 - **TLS con `sslip.io`**: cada EC2 nueva pide certificado (Let's Encrypt limita a 5 idénticos por semana; Caddy cae a ZeroSSL).
   Con dominio propio: `-var app_domain=app.tudominio.com`.
 - El rol de GitHub tiene `AdministratorAccess` por simplicidad: reducirlo antes de producción.
+- **Teams**: la IP elástica sobrevive a cada deploy, pero un `destroy` la libera. Tras redesplegar desde cero, hay
+  que volver a apuntar el bot con `terraform apply` en `infra/teams-bot` (§12).
+
+---
+
+## 12. Canal Microsoft Teams (híbrido AWS + Azure)
+
+El agente también se usa desde **Microsoft Teams**: chat 1:1 con streaming, citas nativas, etiqueta de IA, 👍/👎
+hacia LangSmith, tarjeta "Reporte del turno" y comandos (`/tools` muestra las herramientas y el servidor MCP,
+`/perfil`, `/historial`, `/nuevo`, `/olvidar`). En grupos y canales responde con @mención.
+
+```
+Teams → Azure Bot Service (Azure: Entra ID + Azure Bot F0, solo registro)
+      → HTTPS /teams/messages → Caddy en la EC2 (AWS) → teams-channel (M365 Agents SDK) → agente
+```
+
+- **Azure solo registra el canal** (Terraform en [`infra/teams-bot/`](infra/teams-bot/)); el cómputo y los datos
+  siguen en AWS + Supabase, y CI/CD en GitHub Actions (**sin Azure DevOps**).
+- **Estado:** probado de punta a punta en Teams real contra el stack local (nivel 2). En la nube se activa solo con
+  configuración: migraciones 0008–0009, `terraform apply` con el dominio de la EC2, secretos de GitHub y el paquete
+  de la app.
+
+| Documento | Para qué |
+|---|---|
+| [ADR-0002](docs/adr/0002-integracion-microsoft-teams.md) | Decisiones, puertos y adaptadores, contratos, seguridad y portabilidad |
+| [Bitácora paso a paso](docs/teams-integracion-paso-a-paso.md) | Todo el proceso real: tenant, Entra ID, Azure, secretos, configuración de Teams, incidentes y su solución, operación |
+| [Guía del día D](docs/teams-dia-d.md) | Checklist corto para activarlo en la nube |
+| [`teams_channel/README.md`](teams_channel/README.md) | El servicio: arquitectura interna, pruebas y empaquetado de la app |
