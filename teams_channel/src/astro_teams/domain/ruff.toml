@@ -1,0 +1,17 @@
+# Guardarraíl G2 (ADR-0002 §11): el núcleo (dominio y casos de uso) no conoce el SDK de Microsoft.
+# Hereda la configuración del servicio y suma la prohibición de `microsoft_agents` en esta carpeta.
+extend = "../../../pyproject.toml"
+
+[lint.flake8-tidy-imports.banned-api]
+"microsoft_agents".msg = "G2: el SDK de Microsoft solo vive en entrypoints/ e infrastructure/teams|cards (ADR-0002 §11)"
+"fastapi".msg = "G2: el núcleo no depende de frameworks HTTP"
+"httpx".msg = "G2: el núcleo no hace I/O directo: usa puertos"
+"asyncpg".msg = "G2: el núcleo no hace I/O directo: usa puertos"
+"boto3".msg = "G1: teams_channel no depende de SDKs de nube (ADR-0002 §11)"
+"botocore".msg = "G1: teams_channel no depende de SDKs de nube (ADR-0002 §11)"
+"aiobotocore".msg = "G1: teams_channel no depende de SDKs de nube (ADR-0002 §11)"
+"google.cloud".msg = "G1: teams_channel no depende de SDKs de nube (ADR-0002 §11)"
+"azure.storage".msg = "G1: teams_channel no depende de SDKs de nube (ADR-0002 §11)"
+"azure.cosmos".msg = "G1: teams_channel no depende de SDKs de nube (ADR-0002 §11)"
+"azure.keyvault".msg = "G1: teams_channel no depende de SDKs de nube (ADR-0002 §11)"
+"supabase".msg = "G4: persistencia solo por Postgres estándar (asyncpg), no por SDKs de proveedor"

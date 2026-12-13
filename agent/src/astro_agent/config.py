@@ -58,6 +58,13 @@ class Settings(BaseSettings):
     studio_user_id: str | None = None
     rate_limit_per_minute: int = 10
 
+    # Canales de confianza (ADR-0002): teams-channel llama por la red interna con este token.
+    # Vacío → autenticación de canales desactivada (solo la web con JWT de Supabase).
+    agent_service_token: str | None = None
+    trusted_channels: str = "teams"
+    # Dominio de los correos sintéticos de los usuarios sombra (nunca reciben correo).
+    channel_user_email_domain: str = "channels.astro-agent.invalid"
+
 
 @lru_cache
 def get_settings() -> Settings:

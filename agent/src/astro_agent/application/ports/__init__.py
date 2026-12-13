@@ -127,6 +127,37 @@ class ScientificSearchPort(Protocol):
     async def search_openalex(self, query: str, since_year: int | None, limit: int) -> list[Evidence]: ...
     async def search_ads(self, query: str, limit: int) -> list[Evidence]: ...
 
+    async def list_tools(self) -> list[dict[str, str]]:
+        """Herramientas que expone la fuente externa, en vivo: [{"name", "description"}]."""
+        ...
+
+
+# ---------- Canales de entrada (Teams, …) ----------
+
+
+@dataclass(frozen=True)
+class ChannelPrincipal:
+    """Usuario declarado por un canal de confianza (ya autenticado por su plataforma, p. ej. Teams)."""
+
+    channel: str  # "teams"
+    tenant_id: str
+    external_id: str  # aadObjectId en Teams
+    display_name: str | None = None
+
+
+class ChannelIdentityRepository(Protocol):
+    """Vincula la identidad de un canal con un user_id interno (crea el usuario sombra la primera vez)."""
+
+    async def resolve(self, principal: ChannelPrincipal) -> str: ...
+
+
+class FeedbackPort(Protocol):
+    """Registra la valoración del usuario sobre un turno (run_id del run raíz)."""
+
+    async def record(self, run_id: str, score: int, comment: str | None, user_id: str, channel: str) -> bool:
+        """Devuelve False si el feedback no se pudo registrar (p. ej. trazas desactivadas)."""
+        ...
+
 
 # ---------- Memoria del agente ----------
 
@@ -173,7 +204,13 @@ class Tracer(Protocol):
     enabled: bool
 
     def span(
-        self, name: str, run_type: str = "chain", inputs: dict[str, Any] | None = None
+        self,
+        name: str,
+        run_type: str = "chain",
+        inputs: dict[str, Any] | None = None,
+        *,
+        run_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> AbstractAsyncContextManager[Span]: ...
 
     def propagation_headers(self) -> dict[str, str]:

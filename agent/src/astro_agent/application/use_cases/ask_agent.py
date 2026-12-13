@@ -62,6 +62,7 @@ class AskAgentCommand:
     user_id: str
     conversation_id: str
     question: str
+    channel: str = "web"  # canal de entrada (web, teams…): solo metadata de trazas, no cambia el turno
 
 
 class TurnInput(TypedDict, total=False):
@@ -97,6 +98,7 @@ class _Runtime:
 
     started: float = field(default_factory=time.perf_counter)
     started_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+    run_id: str = field(default_factory=lambda: str(uuid.uuid4()))  # id del run raíz en LangSmith (feedback)
     session: PlannerSession | None = None
     tools: ToolExecutor | None = None
     step: PlannerStep | None = None
@@ -194,10 +196,16 @@ class AskAgentUseCase:
         config: RunnableConfig = {
             "configurable": {"runtime": runtime},
             "run_name": "agent.turn",
-            "metadata": {"conversation_id": cmd.conversation_id},
+            "metadata": {"conversation_id": cmd.conversation_id, "channel": cmd.channel},
             "recursion_limit": 4 * self._max_iterations + 20,
         }
-        async with self._tracer.span("agent.turn", "chain", {"question": cmd.question}) as span:
+        async with self._tracer.span(
+            "agent.turn",
+            "chain",
+            {"question": cmd.question},
+            run_id=runtime.run_id,
+            metadata={"conversation_id": cmd.conversation_id, "channel": cmd.channel},
+        ) as span:
             answer = ""
             report: list[dict[str, Any]] = []  # informe del turno: todo el ciclo salvo los tokens
             async for event in self._graph.astream(initial, config, stream_mode="custom"):
@@ -453,6 +461,7 @@ class AskAgentUseCase:
             evidence=len(evidence),
             citations=len(s["citations"]),
             answer_chars=len(s["answer"]),
+            run_id=rt.run_id,
         )
         return {}
 

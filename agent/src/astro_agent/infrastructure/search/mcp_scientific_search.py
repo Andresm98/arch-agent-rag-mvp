@@ -45,6 +45,12 @@ class MCPScientificSearch:
             for i in items
         ]
 
+    async def list_tools(self) -> list[dict[str, str]]:
+        """Herramientas que publica el servidor MCP (las descubre en vivo: no hay lista fija)."""
+        async with Client(self._url) as client:
+            result = await client.list_tools()
+        return [{"name": t.name, "description": _first_line(t.description)} for t in result.tools]
+
     async def _call(self, tool: str, args: dict[str, Any]) -> list[dict[str, Any]]:
         async with Client(self._url) as client:
             result = await client.call_tool(tool, {k: v for k, v in args.items() if v is not None})
@@ -57,6 +63,11 @@ class MCPScientificSearch:
             case "unavailable":
                 raise RuntimeError(payload.get("message", f"{tool} no disponible"))
         return payload["items"]
+
+
+def _first_line(text: str | None) -> str:
+    lines = (text or "").strip().splitlines()
+    return lines[0] if lines else ""
 
 
 def _text(content: list[Any]) -> str:
